@@ -1,6 +1,6 @@
 import json
 from flask import Blueprint, request, jsonify
-from .conversation import Conversation, Artifact
+from .conversation import Conversation, Artifact, resolve_anthropic_model
 from .tools import MarkdownArtifact, get_specify_questions_tool, get_expand_markdown_section_tool
 import requests
 
@@ -183,7 +183,7 @@ def choose_llms_txt():
         conversation = Conversation(
             tools=[specify_questions_tool],
             artifacts=[artifact],
-            model="claude-3-5-haiku-20241022",
+            model=resolve_anthropic_model('haiku'),
         )
         # don't care about the response, just getting the questions from the tool call
         _ = conversation.say("Specify 5 interesting examples quesetions about the attached artifact.")

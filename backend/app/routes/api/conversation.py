@@ -1,8 +1,10 @@
 import re
 import os
+from datetime import datetime
 from typing import List
 
 import anthropic
+import requests
 
 
 class Artifact:
@@ -143,10 +145,50 @@ Artifacts are self-contained pieces of content that can be referenced in the con
 </artifacts_info>
 """
 
+def resolve_anthropic_model(family: str, explicit_model: str | None = None) -> str:
+    if explicit_model:
+        return explicit_model
+
+    api_key = os.getenv('ANTHROPIC_API_KEY')
+    if api_key:
+        try:
+            response = requests.get(
+                'https://api.anthropic.com/v1/models',
+                headers={
+                    'x-api-key': api_key,
+                    'anthropic-version': '2023-06-01',
+                },
+                timeout=5,
+            )
+            response.raise_for_status()
+            models = response.json().get('data', [])
+
+            def parse_created_at(model: dict) -> datetime:
+                created_at = model.get('created_at', '')
+                return datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+
+            matching_models = [
+                model for model in models
+                if family in model.get('id', '')
+            ]
+            if matching_models:
+                matching_models.sort(key=parse_created_at, reverse=True)
+                return matching_models[0]['id']
+        except Exception:
+            pass
+
+    fallbacks = {
+        'haiku': 'claude-haiku-4-5-20251001',
+        'sonnet': 'claude-sonnet-5',
+        'opus': 'claude-opus-5',
+    }
+    return fallbacks[family]
+
+
 class Conversation:
-    def __init__(self, tools=None, messages=None, artifacts=None, model="claude-3-5-sonnet-20241022"):
+    def __init__(self, tools=None, messages=None, artifacts=None, model=None):
         self.client = anthropic.Anthropic(api_key=os.getenv('ANTHROPIC_API_KEY'))
-        self.model = model
+        self.model = resolve_anthropic_model('sonnet', model)
         self.messages = messages or []
         self.artifacts = artifacts or []
         self.tools = tools or []
@@ -164,7 +206,6 @@ class Conversation:
             system=self._generate_system_message(self.artifacts),
             messages=self.messages,
             max_tokens=3000,
-            temperature=0.7,
             tools=tools,
         )
 
@@ -202,7 +243,6 @@ class Conversation:
                     system=self._generate_system_message(self.artifacts),
                     messages=self.messages,
                     max_tokens=3000,
-                    temperature=0.7,
                     tools=tools,
                 )
             except Exception as e:
